@@ -1,0 +1,33 @@
+// Petrol: every motor vehicle has its own tank. An empty one does not move until it is filled at a station, from a bottle, or by the mechanic who drives out.
+import { FUEL, PIN } from './calls.js';
+const $ = i => document.getElementById(i);
+// litres, metres on a full tank. The range is far shorter than in life so that filling up is part of the day, and the tanks of cars are smaller so that the price fits what a job pays.
+const TANK = { dream: [3.7, 13000], cub: [4, 14000], scooter: [5, 12500], vespa: [6, 13000], moto: [10, 14000], nmax: [7, 14000], bagac: [8, 12000], sedan: [12, 16000], suv: [14, 16000], pickup: [15, 17000], van: [13, 15000], truck: [16, 15000], moped: [0, 9000], vf3: [0, 15000], vf5: [0, 18000], mpv7: [0, 20000], hungcuong: [18, 20000], huenghia: [18, 20000], futa: [18, 20000], daukeo: [20, 20000] };
+const LITRE = 22000, BOTTLE = 27000, CALL = 40000, SAC = v => v.n === 'moped' ? 15000 : 60000, num = v => v.toFixed(1).replace('.', ',');
+export function createFuel({ P, S, save, store, toast, open, close, money, places, phone, target, busy, sound }) {
+  const gas = places.filter(p => p.s?.[0] === 'gas'), sac = places.filter(p => p.s?.[0] === 'sac') /* An Phú has a single charging place */, ELEC = new Set(['moped', 'vf3', 'vf5', 'mpv7']), shops = places.filter(p => ['moto', 'gro'].includes(p.s?.[0]) && !/^(Rửa xe|Cá cảnh)/.test(p.n)); let warned = null, dead = null, last = '';
+  const veh = () => P.mode === 'bike' && S.veh && TANK[S.veh.n] ? S.veh : null, el = v => ELEC.has(v.n), dry = () => { const v = veh(); return !!v && v.fuel <= 0; };
+  const dist = p => Math.min(Math.hypot(p.x - P.x, p.z - P.z), p.r ? Math.hypot(p.r[0] - P.x, p.r[1] - P.z) : 1e9), close2 = (L, r) => { let b = null, m = r; for (const p of L) { const d = dist(p); if (d < m) { m = d; b = p; } } return b; };
+  const nearest = v => close2(v && el(v) ? sac : gas, 1e9), far = p => { const d = dist(p); return d > 950 ? num(d / 1000) + ' km' : Math.round(d / 10) * 10 + ' m'; };
+  const lit = v => TANK[v.n][0] * v.fuel, add = (v, l) => { v.fuel = Math.min(1, Math.max(0, v.fuel) + l / TANK[v.n][0]); warned = dead = null; };
+  function tick(dt, fast) {
+    const v = veh(), box = $('fuel'); box.hidden = !v; if (!v) { warned = dead = null; return; } v.fuel ??= v.mine ? .7 + Math.random() * .3 : .3 + Math.random() * .6;
+    if (v.fuel > 0) v.fuel = Math.max(0, v.fuel - Math.abs(P.v) * dt / TANK[v.n][1] * (fast ? 1.25 : 1) - dt / 5400); const low = v.fuel < .15, e = el(v);
+    const h = `${v.fuel > 0 ? Math.max(1, Math.round(v.fuel * 50)) * 2 : 0}|${e ? Math.ceil(v.fuel * 100) + '%' : num(lit(v)) + ' lít'}|${low}|${e}`; if (h !== last) { last = h; const q = h.split('|'); box.classList.toggle('low', low); box.classList.toggle('pin', e); box.setAttribute('aria-label', `${e ? 'Pin' : 'Xăng'} còn ${q[1]}`); box.querySelector('i i').style.width = q[0] + '%'; box.querySelector('em').textContent = v.fuel > 0 ? q[1] : e ? 'Hết pin' : 'Hết xăng'; }
+    if (low && v.fuel > 0 && warned !== v) { warned = v; sound()?.low(); const p = nearest(v); toast(e ? `Xe điện sắp hết pin. Cả xã có một chỗ sạc ở đường Nguyễn Hữu Cảnh, cách ${far(p)}.` : `Sắp hết xăng. Cây xăng gần nhất: ${p.n}, ${far(p)}.`); }
+    if (v.fuel <= 0 && dead !== v) { dead = v; sound()?.stall(); toast(`${e ? 'Hết pin' : 'Hết xăng'}, xe không chạy nữa. Bấm E để tìm cách.`); }
+  }
+  // what the E button offers here
+  function offer() { const v = veh(); if (v && Math.abs(P.v) > 3) return ''; if (v && el(v)) return close2(sac, 24) ? v.fuel > .97 ? '' : 'Sạc pin' : dry() ? 'Hết pin, tìm cách' : ''; if (v && close2(gas, 24)) return v.fuel > .97 ? '' : 'Đổ xăng'; if (v && v.fuel < .6 && close2(shops, 13)) return 'Mua xăng chai'; if (dry()) return 'Hết xăng, tìm cách'; if (P.mode === 'walk' && !save.can && close2(gas, 16)) return 'Mua xăng chai đem theo'; return ''; }
+  function use() {
+    const v = veh(), E = v && el(v), st = close2(E ? sac : gas, 24), sh = !st && !E && close2(shops, 13), B = [], pay = (c, f) => { if (save.coin < c) return toast('Không đủ tiền.'); save.coin -= c; f(); store(); sound()?.pump(); sound()?.cash(); close(); };
+    if (!v) B.push([`1 chai, 1 lít`, BOTTLE, () => { save.can = 1; toast('Đã cầm một chai xăng. Lên xe hết xăng rồi bấm E để đổ.'); }]);
+    else if (el(v)) { if (st) B.push(['Sạc đầy pin', SAC(v), () => { v.fuel = 1; warned = dead = null; toast('Pin đầy rồi.'); }]); }
+    else if (st) { const need = TANK[v.n][0] - lit(v), full = Math.ceil(need * LITRE / 1000) * 1000; for (const c of [20000, 50000, 200000]) if (c < full) B.push([`${money(c)}, thêm ${num(c / LITRE)} lít`, c, () => { add(v, c / LITRE); toast(`Đã đổ ${num(c / LITRE)} lít.`); }]); B.push([`Đầy bình, ${num(need)} lít`, full, () => { v.fuel = 1; warned = dead = null; toast('Đầy bình rồi.'); }]); }
+    else if (sh) for (const n of [1, 2]) B.push([`${n} chai, ${n} lít`, n * BOTTLE, () => { add(v, n); toast(`Đã đổ ${n} lít xăng chai.`); }]);
+    if (v && !el(v) && save.can) B.push(['Đổ chai xăng đem theo, 1 lít', 0, () => { save.can = 0; add(v, 1); toast('Đã đổ một lít.'); }]);
+    if (v && !st && !sh) { const c = Math.min(save.coin, CALL), p = nearest(v); B.push([`Gọi anh Hậu sửa xe đem ${el(v) ? 'bình kích tạm' : '2 lít xăng'} tới, ${money(c)}`, 0, () => { phone()?.call({ who: 'Anh Hậu sửa xe', out: true, lines: el(v) ? PIN : FUEL, done: () => { save.coin = Math.max(0, save.coin - c); store(); setTimeout(() => { if (el(v)) { v.fuel = Math.min(.9, .06 + dist(p) * 2 / TANK[v.n][1]); warned = dead = null; } else add(v, 2); sound()?.pump(); toast(el(v) ? 'Anh Hậu kích pin tạm, đủ chạy tới trạm sạc thôi nghen.' : 'Anh Hậu đổ giùm 2 lít. Chạy được rồi.'); }, 9000); } }); }]); B.push([`Chỉ đường tới ${p.n}, ${far(p)}`, 0, () => { if (busy()) toast(`Đang làm nhiệm vụ nên không đổi mục tiêu. ${p.n} cách ${far(p)}.`); else target(p); }]); }
+    open(st ? st.n : sh ? sh.n : v ? el(v) ? 'Hết pin' : 'Hết xăng' : 'Cây xăng', `<p>${v ? `${el(v) ? 'Pin' : 'Bình xăng'} còn ${el(v) ? Math.ceil(v.fuel * 100) + '%' : `${num(lit(v))} trên ${num(TANK[v.n][0])} lít`}. ` : ''}Bạn có ${money(save.coin)}.</p><div id="list">${B.map((b, i) => `<button data-i="${i}"${save.coin < b[1] ? ' disabled' : ''}>${b[0]}<span>${b[1] ? money(b[1]) : ''}</span></button>`).join('')}</div>`); $('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; const q = B[b.dataset.i]; if (q[1]) pay(q[1], q[2]); else { q[2](); store(); if (/^Đổ/.test(q[0])) sound()?.pump(); close(); } };
+  }
+  return { tick, dry, offer, use, near: () => { const v = veh(); return !!v && v.fuel < .25; }, stations: gas, chargers: sac };
+}
